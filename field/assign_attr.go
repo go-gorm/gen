@@ -80,10 +80,16 @@ func (att *attrs) Values() interface{} {
 	if all {
 		return map[string]interface{}{}
 	}
-	for fn := range fm {
-		delete(values, fn)
+	// The map may belong to the caller (Attrs(map) or Attrs(&map)), so omit from
+	// a copy instead of deleting from it.
+	cp := make(map[string]interface{}, len(values))
+	for fn, vl := range values {
+		cp[fn] = vl
 	}
-	return values
+	for fn := range fm {
+		delete(cp, fn)
+	}
+	return cp
 }
 
 func toFieldMap(fields []IColumnName) (fieldsMap map[string]bool, all bool) {
