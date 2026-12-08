@@ -6,6 +6,7 @@ var (
 	importList = new(importPkgS).Add(
 		"context",
 		"database/sql",
+		"fmt",
 		"strings",
 		"",
 		"gorm.io/gorm",

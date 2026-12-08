@@ -38,12 +38,16 @@ func GetInterfacePath(v interface{}) (paths []*InterfacePath, err error) {
 		err = fmt.Errorf("model param is not function:%s", value.String())
 		return
 	}
+	if value.Type().NumIn() == 0 {
+		return nil, nil
+	}
 
 	callerDirs, err := interfaceCallerDirs()
 	if err != nil {
 		return nil, err
 	}
 
+	packages := make(map[string]*goListPackage)
 	for i := 0; i < value.Type().NumIn(); i++ {
 		var path InterfacePath
 		arg := value.Type().In(i)
@@ -54,9 +58,19 @@ func GetInterfacePath(v interface{}) (paths []*InterfacePath, err error) {
 			path.Name = n
 		}
 
-		p, loadErr := loadInterfacePackage(arg, path.Name, callerDirs)
-		if loadErr != nil {
-			return nil, loadErr
+		p := packages[arg.PkgPath()]
+		if p == nil || isMainPackage(arg) {
+			var loadErr error
+			p, loadErr = loadInterfacePackage(arg, path.Name, callerDirs)
+			if loadErr != nil {
+				return nil, loadErr
+			}
+			// Scope discovery to this call so changes to source, modules, build
+			// tags and the caller's directory are observed on subsequent calls.
+			// Main packages also need an interface-specific caller search.
+			if !isMainPackage(arg) {
+				packages[arg.PkgPath()] = p
+			}
 		}
 
 		path.Package = p.Import

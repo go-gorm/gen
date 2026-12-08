@@ -302,7 +302,7 @@ func (d *DO) Group(columns ...field.Expr) Dao {
 		c.Build(stmt)
 	}
 
-	return d.getInstance(d.db.Group(stmt.SQL.String()))
+	return d.getInstance(groupByExpressions(d.db, stmt.SQL.String(), columns, len(stmt.Vars) > 0))
 }
 
 // Having ...

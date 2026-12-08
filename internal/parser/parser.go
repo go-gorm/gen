@@ -41,6 +41,9 @@ func (i *InterfaceInfo) MatchStruct(name string) bool {
 
 // ParseFile get interface's info from source file
 func (i *InterfaceSet) ParseFile(paths []*InterfacePath, structNames []string) error {
+	// A function can request several interfaces from the same source package.
+	// Parse each file once per call; never retain source across generation runs.
+	parsedFiles := make(map[string]*InterfaceSet)
 	for _, path := range paths {
 		found := false
 		for _, file := range path.Files {
@@ -49,10 +52,16 @@ func (i *InterfaceSet) ParseFile(paths []*InterfacePath, structNames []string) e
 				return fmt.Errorf("file not found: %s", file)
 			}
 
-			matched, err := i.getInterfaceFromFile(absFilePath, path.Name, path.FullName, structNames)
-			if err != nil {
-				return fmt.Errorf("can't get interface from %s:%s", path.FullName, err)
+			parsed := parsedFiles[absFilePath]
+			shared := parsed != nil
+			if parsed == nil {
+				parsed, err = readInterfaceFile(absFilePath)
+				if err != nil {
+					return fmt.Errorf("can't get interface from %s:%s", path.FullName, err)
+				}
+				parsedFiles[absFilePath] = parsed
 			}
+			matched := i.appendInterface(parsed, path.Name, path.FullName, structNames, shared)
 			found = found || matched
 		}
 		if !found {
@@ -122,29 +131,42 @@ func (i *InterfaceSet) Visit(n ast.Node) (w ast.Visitor) {
 	return i
 }
 
-// getInterfaceFromFile get interfaces
-// get all interfaces from file and compare with specified name
-func (i *InterfaceSet) getInterfaceFromFile(filename string, name, Package string, structNames []string) (bool, error) {
+func readInterfaceFile(filename string) (*InterfaceSet, error) {
 	fileset := token.NewFileSet()
 	f, err := parser.ParseFile(fileset, filename, nil, parser.ParseComments)
 	if err != nil {
-		return false, fmt.Errorf("can't parse file %q: %s", filename, err)
+		return nil, fmt.Errorf("can't parse file %q: %s", filename, err)
 	}
 
 	astResult := &InterfaceSet{imports: make(map[string]string), fset: fileset, filename: filename}
 	ast.Walk(astResult, f)
+	return astResult, nil
+}
 
+func (i *InterfaceSet) appendInterface(parsed *InterfaceSet, name, Package string, structNames []string, shared bool) bool {
 	matched := false
-	for _, info := range astResult.Interfaces {
+	for _, info := range parsed.Interfaces {
 		if name == info.Name {
 			info.Package = Package
 			info.ApplyStruct = structNames
+			// Methods are mutable during generation. Separate bindings must not
+			// share parameter slices or method metadata through the read cache.
+			if shared {
+				methods := make([]*Method, len(info.Methods))
+				for n, method := range info.Methods {
+					copyMethod := *method
+					copyMethod.Params = append([]Param(nil), method.Params...)
+					copyMethod.Result = append([]Param(nil), method.Result...)
+					methods[n] = &copyMethod
+				}
+				info.Methods = methods
+			}
 			i.Interfaces = append(i.Interfaces, info)
 			matched = true
 		}
 	}
 
-	return matched, nil
+	return matched
 }
 
 // Param parameters in method

@@ -15,3 +15,13 @@ func Generate(outPath string) {
 	g.ApplyInterface(func(fixture.UserMethods) {}, fixture.User{})
 	g.Execute()
 }
+
+// GenerateGeneric writes the generic DAO fixture used by the SQLite contracts.
+func GenerateGeneric(outPath string) {
+	g := gen.NewGenerator(gen.Config{
+		OutPath: outPath,
+		Mode:    gen.WithDefaultQuery | gen.WithGeneric,
+	})
+	g.ApplyBasic(fixture.Company{}, fixture.Order{}, fixture.User{})
+	g.Execute()
+}
