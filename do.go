@@ -14,6 +14,7 @@ import (
 
 	"gorm.io/gen/field"
 	"gorm.io/gen/helper"
+	"gorm.io/gen/internal/utils"
 )
 
 // ResultInfo query/execute info
@@ -302,7 +303,7 @@ func (d *DO) Group(columns ...field.Expr) Dao {
 		c.Build(stmt)
 	}
 
-	return d.getInstance(d.db.Group(stmt.SQL.String()))
+	return d.getInstance(groupByExpressions(d.db, stmt.SQL.String(), columns, len(stmt.Vars) > 0))
 }
 
 // Having ...
@@ -899,11 +900,19 @@ func buildExpr4Select(stmt *gorm.Statement, exprs ...field.Expr) (query string, 
 	}
 
 	var (
-		queryItems []string
+		queryItems = make([]string, 0, len(exprs))
 		offset     = len(stmt.Vars)
+		scratch    bool
 	)
 	newStmt := &gorm.Statement{DB: stmt.DB, Table: stmt.Table, Schema: stmt.Schema, Vars: make([]interface{}, offset)}
 	for _, e := range exprs {
+		// Amortize scratch setup only once earlier expressions have supplied
+		// enough arguments for repeated prefix allocation to become material.
+		// Small queries and ordinary column lists stay on the original path.
+		if !scratch && len(newStmt.Vars)-offset >= 16 {
+			utils.UseBuildScratch(newStmt)
+			scratch = true
+		}
 		sql, vars := e.BuildWithArgs(newStmt)
 		queryItems = append(queryItems, sql.String())
 		newStmt.Vars = append(newStmt.Vars, vars...)

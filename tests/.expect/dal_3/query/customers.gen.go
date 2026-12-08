@@ -7,6 +7,7 @@ package query
 import (
 	"context"
 	"database/sql"
+	"fmt"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -318,6 +319,9 @@ func (c customerDo) Find() ([]*model.Customer, error) {
 }
 
 func (c customerDo) FindInBatch(batchSize int, fc func(tx gen.Dao, batch int) error) (results []*model.Customer, err error) {
+	if batchSize <= 0 {
+		return nil, fmt.Errorf("gen: invalid batchSize %d, must be > 0", batchSize)
+	}
 	buf := make([]*model.Customer, 0, batchSize)
 	err = c.DO.FindInBatches(&buf, batchSize, func(tx gen.Dao, batch int) error {
 		defer func() { results = append(results, buf...) }()

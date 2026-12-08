@@ -6,6 +6,7 @@ package query
 
 import (
 	"context"
+	"fmt"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -264,6 +265,9 @@ func (c creditCardDo) Find() ([]*model.CreditCard, error) {
 }
 
 func (c creditCardDo) FindInBatch(batchSize int, fc func(tx gen.Dao, batch int) error) (results []*model.CreditCard, err error) {
+	if batchSize <= 0 {
+		return nil, fmt.Errorf("gen: invalid batchSize %d, must be > 0", batchSize)
+	}
 	buf := make([]*model.CreditCard, 0, batchSize)
 	err = c.DO.FindInBatches(&buf, batchSize, func(tx gen.Dao, batch int) error {
 		defer func() { results = append(results, buf...) }()

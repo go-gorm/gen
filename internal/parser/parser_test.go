@@ -37,7 +37,7 @@ func parseInterface(t *testing.T, src, name string) *InterfaceInfo {
 		t.Fatal(err)
 	}
 	i := &InterfaceSet{}
-	if _, err := i.getInterfaceFromFile(file, name, "gorm.io/x/diy", nil); err != nil {
+	if err := i.ParseFile([]*InterfacePath{{Name: name, FullName: "gorm.io/x/diy", Files: []string{file}}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	for idx, info := range i.Interfaces {

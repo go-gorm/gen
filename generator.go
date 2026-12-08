@@ -277,17 +277,64 @@ func (g *Generator) apply(fc interface{}, structs []*generate.QueryStructMeta) {
 func (g *Generator) Execute() {
 	g.info("Start generating code.")
 
+	unitTestTemplate, err := g.preflight()
+	if err != nil {
+		g.db.Logger.Error(context.Background(), "prepare generation fail: %s", err)
+		panic(fmt.Errorf("prepare generation fail: %w", err))
+	}
+
 	if err := g.generateModelFile(); err != nil {
 		g.db.Logger.Error(context.Background(), "generate model struct fail: %s", err)
 		panic("generate model struct fail")
 	}
 
-	if err := g.generateQueryFile(); err != nil {
+	if err := g.generateQueryFile(unitTestTemplate); err != nil {
 		g.db.Logger.Error(context.Background(), "generate query code fail: %s", err)
 		panic("generate query code fail")
 	}
 
 	g.info("Generate code done.")
+}
+
+// preflight checks inputs shared by the model and query stages before either
+// stage writes output. Checks are repeated when each manifest is consumed, so a
+// later read failure is still reported by the corresponding generation stage.
+func (g *Generator) preflight() (*template.Template, error) {
+	if len(g.models) > 0 {
+		modelOutPath, err := g.getModelOutputPath()
+		if err != nil {
+			return nil, err
+		}
+		if g.Incremental {
+			if _, _, err := loadManifest(modelOutPath); err != nil {
+				return nil, fmt.Errorf("read model manifest: %w", err)
+			}
+		}
+	}
+	if len(g.Data) == 0 {
+		return nil, nil
+	}
+	if g.Incremental || g.MergeQuery {
+		manifest, _, err := loadManifest(g.OutPath)
+		if err != nil {
+			return nil, fmt.Errorf("read query manifest: %w", err)
+		}
+		if g.MergeQuery && manifest.Mode != 0 && manifest.Mode != uint(g.Mode) {
+			return nil, fmt.Errorf("cannot merge query tables with different mode: previous=%d current=%d", manifest.Mode, g.Mode)
+		}
+	}
+	if !g.WithUnitTest || g.UnitTestTemplate == "" {
+		return nil, nil
+	}
+	content, err := os.ReadFile(g.UnitTestTemplate)
+	if err != nil {
+		return nil, fmt.Errorf("read unit test template: %w", err)
+	}
+	parsed, err := template.New(string(content)).Parse(string(content))
+	if err != nil {
+		return nil, fmt.Errorf("parse unit test template: %w", err)
+	}
+	return parsed, nil
 }
 
 // info logger
@@ -299,7 +346,7 @@ func (g *Generator) info(logInfos ...string) {
 }
 
 // generateQueryFile generate query code and save to file
-func (g *Generator) generateQueryFile() (err error) {
+func (g *Generator) generateQueryFile(unitTestTemplate *template.Template) (err error) {
 	if len(g.Data) == 0 {
 		return nil
 	}
@@ -349,8 +396,8 @@ queryLoop:
 			}
 
 			if g.WithUnitTest {
-				if err := g.generateQueryUnitTestFile(info, manifest, &manifestMu); err != nil { // do not panic
-					g.db.Logger.Error(context.Background(), "generate unit test fail: %s", err)
+				if err := g.generateQueryUnitTestFile(info, manifest, &manifestMu, unitTestTemplate); err != nil {
+					errs.Abort(err)
 					return
 				}
 			}
@@ -409,8 +456,7 @@ queryLoop:
 			"ImportPkgPaths": unitTestImportList.Add(g.importPkgPaths...).Paths(),
 		})
 		if err != nil {
-			g.db.Logger.Error(context.Background(), "generate query unit test fail: %s", err)
-			return nil
+			return err
 		}
 		err = render(tmpl.DIYMethodTestBasic, &buf, nil)
 		if err != nil {
@@ -418,8 +464,7 @@ queryLoop:
 		}
 		err = render(tmpl.QueryMethodTest, &buf, &genForRoot)
 		if err != nil {
-			g.db.Logger.Error(context.Background(), "generate query unit test fail: %s", err)
-			return nil
+			return err
 		}
 		fileName := strings.TrimSuffix(g.OutFile, ".go") + "_test.go"
 		if manifestEnabled {
@@ -428,8 +473,7 @@ queryLoop:
 			err = g.output(fileName, buf.Bytes())
 		}
 		if err != nil {
-			g.db.Logger.Error(context.Background(), "generate query unit test fail: %s", err)
-			return nil
+			return err
 		}
 		g.info("generate unit test file: " + fileName)
 	}
@@ -564,7 +608,7 @@ func (g *Generator) generateSingleQueryFile(data *genInfo, m *genManifest, mu *s
 }
 
 // generateQueryUnitTestFile generate unit test file for query
-func (g *Generator) generateQueryUnitTestFile(data *genInfo, m *genManifest, mu *sync.Mutex) (err error) {
+func (g *Generator) generateQueryUnitTestFile(data *genInfo, m *genManifest, mu *sync.Mutex, unitTestTemplate *template.Template) (err error) {
 	var buf bytes.Buffer
 
 	structPkgPath := data.StructInfo.PkgPath
@@ -579,15 +623,11 @@ func (g *Generator) generateQueryUnitTestFile(data *genInfo, m *genManifest, mu 
 		return err
 	}
 
-	crudTmpl := tmpl.CRUDMethodTest
-	if g.UnitTestTemplate != "" {
-		content, readErr := os.ReadFile(g.UnitTestTemplate)
-		if readErr != nil {
-			return readErr
-		}
-		crudTmpl = string(content)
+	if unitTestTemplate != nil {
+		err = unitTestTemplate.Execute(&buf, data.QueryStructMeta)
+	} else {
+		err = render(tmpl.CRUDMethodTest, &buf, data.QueryStructMeta)
 	}
-	err = render(crudTmpl, &buf, data.QueryStructMeta)
 	if err != nil {
 		return err
 	}
@@ -771,7 +811,7 @@ func (g *Generator) output(fileName string, content []byte) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(fileName, result, 0640)
+	return writeFileAtomic(fileName, result, 0640)
 }
 
 func (g *Generator) outputWithManifest(fileName string, content []byte, m *genManifest, key string, mu *sync.Mutex) error {
@@ -794,7 +834,7 @@ func (g *Generator) outputWithManifest(fileName string, content []byte, m *genMa
 		// always write
 	}
 
-	if err := os.WriteFile(fileName, result, 0640); err != nil {
+	if err := writeFileAtomic(fileName, result, 0640); err != nil {
 		return err
 	}
 
@@ -816,11 +856,56 @@ func (g *Generator) pushQueryStructMeta(meta *generate.QueryStructMeta) (*genInf
 	return g.Data[structName], nil
 }
 
-func render(tmpl string, wr io.Writer, data interface{}) error {
-	if tmpl == "" {
+var builtinTemplateCache struct {
+	once      sync.Once
+	templates map[string]*parsedBuiltinTemplate
+}
+
+// Built-in template strings form a fixed, bounded set. Custom template text is
+// deliberately not retained. Initialize on the generation path so applications
+// using only the runtime DAO need neither this map nor the template strings.
+func loadBuiltinTemplates() map[string]*parsedBuiltinTemplate {
+	builtinTemplateCache.once.Do(func() {
+		sources := []string{
+			tmpl.Header, tmpl.DefaultQuery, tmpl.QueryMethod,
+			tmpl.DIYMethodTestBasic, tmpl.QueryMethodTest,
+			tmpl.TableQueryStructWithContext + tmpl.DefineMethodStruct,
+			tmpl.TableQueryStruct + tmpl.DefineMethodStruct,
+			tmpl.TableQueryStructWithContext + tmpl.DefineGenericsMethodStruct,
+			tmpl.TableQueryStruct + tmpl.DefineGenericsMethodStruct,
+			tmpl.TableQueryIface, tmpl.TableGenericQueryIface,
+			tmpl.DIYMethod, tmpl.CRUDMethod, tmpl.CRUDGenericMethod,
+			tmpl.CRUDMethodTest, tmpl.DIYMethodTest, tmpl.Model, tmpl.ModelMethod,
+		}
+		cache := make(map[string]*parsedBuiltinTemplate, len(sources))
+		for _, source := range sources {
+			cache[source] = new(parsedBuiltinTemplate)
+		}
+		builtinTemplateCache.templates = cache
+	})
+	return builtinTemplateCache.templates
+}
+
+type parsedBuiltinTemplate struct {
+	once     sync.Once
+	template *template.Template
+	err      error
+}
+
+func render(source string, wr io.Writer, data interface{}) error {
+	if source == "" {
 		return nil
 	}
-	t, err := template.New(tmpl).Parse(tmpl)
+	if cached := loadBuiltinTemplates()[source]; cached != nil {
+		cached.once.Do(func() {
+			cached.template, cached.err = template.New(source).Parse(source)
+		})
+		if cached.err != nil {
+			return cached.err
+		}
+		return cached.template.Execute(wr, data)
+	}
+	t, err := template.New(source).Parse(source)
 	if err != nil {
 		return err
 	}

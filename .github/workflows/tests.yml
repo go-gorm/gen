@@ -130,8 +130,12 @@ jobs:
       - name: Test examples module
         run: go -C examples test ./...
 
-      - name: Test gentool module
-        run: go -C tools/gentool test ./...
+      - name: Test gentool module against local gen
+        run: |
+          gen_validation_dir="$(mktemp -d)"
+          trap 'rm -rf "$gen_validation_dir"' EXIT
+          go -C "$gen_validation_dir" work init "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/tools/gentool"
+          GOWORK="$gen_validation_dir/go.work" go -C tools/gentool test ./...
 
   coverage:
     name: canonical coverage artifacts

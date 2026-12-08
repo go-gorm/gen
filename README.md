@@ -106,6 +106,12 @@ q := query.Use(db)
 _, _ = q.User.WithContext(ctx).Where(q.User.Age.Gt(18)).Find()
 ```
 
+Reuse `q` for the same database handle. When an operation uses one table, attach
+its context with `q.User.WithContext(ctx)`. The aggregate `q.WithContext(ctx)`
+creates a context-bound DAO for every generated table, so reserve it for operations
+that need that aggregate. Query chains derive their own statements and may branch
+from a shared base DAO.
+
 More runnable examples: [examples](./examples)
 
 ## Common Setups
@@ -193,6 +199,12 @@ your-repo/
       main.go       # generator entry (checked in)
 ```
 
+Generated output uses an atomic rename for newly created files. Existing files
+are replaced atomically only on Linux when link count, ownership and extended
+metadata checks allow it. Other existing targets keep in-place writes to preserve
+hard links, ownership, ACLs and extended attributes. Atomic publication is per
+file; generation is not a transaction across all output files.
+
 ## CLI Tool
 
 If you prefer a CLI workflow, use GenTool:
@@ -207,6 +219,18 @@ If you prefer a CLI workflow, use GenTool:
 [@jinzhu](https://github.com/jinzhu)
 
 ## Contributing
+
+The performance benchmarks compare SELECT construction with the previous
+algorithm, cached and uncached template rendering, and parsing interfaces from
+the same source file. Run packages sequentially with a fixed CPU budget:
+
+```sh
+GOMAXPROCS=2 go test -p 1 -run '^$' -bench 'Benchmark(SelectExpressions|RenderBuiltin|ParseInterfacesSameFile)' -benchmem -benchtime=200ms -count=5 ./...
+```
+
+These benchmarks measure their named stages, rather than database throughput.
+SELECT buffer reuse is limited to known standard dialectors and expression
+trees; custom extensions retain the independent construction path.
 
 [You can help to deliver a better GORM/Gen, check out things you can do](https://gorm.io/contribute.html)
 
