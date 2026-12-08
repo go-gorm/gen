@@ -40,23 +40,31 @@ func groupByExpressions(db *gorm.DB, query string, exprs []field.Expr, hasArgs b
 	}
 	// GORM Group adds one column containing this call's comma-separated SQL.
 	state.exprs[len(group.Columns)-1] = append([]field.Expr(nil), exprs...)
-	c.Builder = func(c clause.Clause, builder clause.Builder) {
-		group, ok := c.Expression.(clause.GroupBy)
-		if !ok {
-			// A caller may deliberately replace the clause's expression.
-			c.Builder = nil
-			c.Build(builder)
-			return
-		}
-		c.Builder = nil
-		c.Expression = groupWithExpressions{GroupBy: group, exprs: state.exprs}
-		// Keep the standard clause framing and Before/After extensions intact.
-		c.Build(builder)
+	if c.Builder == nil {
+		// A plugin's existing builder owns the clause. Never replace it; the
+		// default builder reads the current statement's immutable metadata.
+		c.Builder = buildGroupExpressions
 	}
 	tx.Statement.Clauses["GROUP BY"] = c
 	tx.Statement.Settings.Store(groupByExpressionsKey{}, state)
 	// Derived groupings must not mutate the statement owning this metadata.
 	return tx.Session(&gorm.Session{})
+}
+
+func buildGroupExpressions(c clause.Clause, builder clause.Builder) {
+	c.Builder = nil
+	group, groupOK := c.Expression.(clause.GroupBy)
+	stmt, statementOK := builder.(*gorm.Statement)
+	if groupOK && statementOK {
+		if stored, ok := stmt.Settings.Load(groupByExpressionsKey{}); ok {
+			if state, ok := stored.(*groupExpressionState); ok && state.matches(group.Columns) {
+				c.Expression = groupWithExpressions{GroupBy: group, exprs: state.exprs}
+			}
+		}
+	}
+	// Keep GORM's normal clause framing and the original builder type for
+	// custom Before/After expressions and HAVING conditions.
+	c.Build(builder)
 }
 
 func (state *groupExpressionState) matches(columns []clause.Column) bool {
@@ -80,23 +88,31 @@ type groupWithExpressions struct {
 }
 
 func (group groupWithExpressions) Build(builder clause.Builder) {
-	for index, column := range group.Columns {
-		if index > 0 {
-			_ = builder.WriteByte(',')
-		}
-		if exprs, ok := group.exprs[index]; ok {
-			for i, expr := range exprs {
-				if i > 0 {
-					_ = builder.WriteByte(',')
-				}
-				expr.Build(builder)
+	columns := group.GroupBy
+	columns.Having = nil
+	columns.Build(&groupColumnBuilder{Builder: builder, exprs: group.exprs})
+	clause.GroupBy{Having: group.Having}.Build(builder)
+}
+
+// Only intercept GroupBy's column writes; nested typed expressions receive the
+// original builder, and HAVING is rendered by GORM without this adapter.
+type groupColumnBuilder struct {
+	clause.Builder
+	exprs map[int][]field.Expr
+	index int
+}
+
+func (builder *groupColumnBuilder) WriteQuoted(column interface{}) {
+	index := builder.index
+	builder.index++
+	if exprs, ok := builder.exprs[index]; ok {
+		for n, expr := range exprs {
+			if n > 0 {
+				_ = builder.WriteByte(',')
 			}
-		} else {
-			builder.WriteQuoted(column)
+			expr.Build(builder.Builder)
 		}
+		return
 	}
-	if len(group.Having) > 0 {
-		_, _ = builder.WriteString(" HAVING ")
-		clause.Where{Exprs: group.Having}.Build(builder)
-	}
+	builder.Builder.WriteQuoted(column)
 }

@@ -12,10 +12,10 @@ import (
 const manifestFileName = ".genmanifest.json"
 
 type genManifest struct {
-	Version int                         `json:"version"`
-	Mode    uint                        `json:"mode"`
+	Version int `json:"version"`
+	Mode    uint `json:"mode"`
 	Tables  map[string]genManifestTable `json:"tables,omitempty"`
-	Files   map[string]string           `json:"files,omitempty"`
+	Files   map[string]string          `json:"files,omitempty"`
 }
 
 type genManifestTable struct {
@@ -55,7 +55,7 @@ func saveManifest(path string, m *genManifest) error {
 		return err
 	}
 	b = append(b, '\n')
-	return writeFileAtomic(path, b, 0640)
+	return os.WriteFile(path, b, 0640)
 }
 
 func sha256Hex(b []byte) string {

@@ -6,7 +6,6 @@ require (
 	golang.org/x/exp v0.0.0-20240112132812-db7319d0e0e3
 	golang.org/x/tools v0.26.0
 	gorm.io/datatypes v1.2.4
-	gorm.io/driver/mysql v1.5.7
 	gorm.io/gorm v1.31.2
 	gorm.io/hints v1.1.0
 	gorm.io/plugin/dbresolver v1.6.2
@@ -21,4 +20,5 @@ require (
 	golang.org/x/mod v0.21.0 // indirect
 	golang.org/x/sync v0.9.0 // indirect
 	golang.org/x/text v0.20.0 // indirect
+	gorm.io/driver/mysql v1.5.7 // indirect
 )

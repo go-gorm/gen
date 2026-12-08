@@ -14,7 +14,6 @@ import (
 
 	"gorm.io/gen/field"
 	"gorm.io/gen/helper"
-	"gorm.io/gen/internal/utils"
 )
 
 // ResultInfo query/execute info
@@ -900,19 +899,11 @@ func buildExpr4Select(stmt *gorm.Statement, exprs ...field.Expr) (query string, 
 	}
 
 	var (
-		queryItems = make([]string, 0, len(exprs))
+		queryItems []string
 		offset     = len(stmt.Vars)
-		scratch    bool
 	)
 	newStmt := &gorm.Statement{DB: stmt.DB, Table: stmt.Table, Schema: stmt.Schema, Vars: make([]interface{}, offset)}
 	for _, e := range exprs {
-		// Amortize scratch setup only once earlier expressions have supplied
-		// enough arguments for repeated prefix allocation to become material.
-		// Small queries and ordinary column lists stay on the original path.
-		if !scratch && len(newStmt.Vars)-offset >= 16 {
-			utils.UseBuildScratch(newStmt)
-			scratch = true
-		}
 		sql, vars := e.BuildWithArgs(newStmt)
 		queryItems = append(queryItems, sql.String())
 		newStmt.Vars = append(newStmt.Vars, vars...)

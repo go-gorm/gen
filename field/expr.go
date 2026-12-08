@@ -8,8 +8,6 @@ import (
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
-
-	"gorm.io/gen/internal/utils"
 )
 
 var _ Expr = new(Field)
@@ -142,20 +140,9 @@ func (e expr) BuildWithArgs(stmt *gorm.Statement) (sql, []interface{}) {
 		return sql(e.BuildColumn(stmt, WithAll)), nil
 	}
 	offset := len(stmt.Vars)
-	vars, scratch := utils.ExpressionVars(stmt, e.e)
-	newStmt := &gorm.Statement{DB: stmt.DB, Table: stmt.Table, Schema: stmt.Schema, Vars: vars}
-	if scratch != nil {
-		defer utils.ReleaseExpressionVars(scratch, newStmt)
-	}
+	newStmt := &gorm.Statement{DB: stmt.DB, Table: stmt.Table, Schema: stmt.Schema, Vars: make([]interface{}, offset)}
 	e.e.Build(newStmt)
-	args := newStmt.Vars[offset:]
-	if scratch != nil && args != nil {
-		// The reusable prefix stays private; callers can retain returned args.
-		copied := make([]interface{}, len(args))
-		copy(copied, args)
-		args = copied
-	}
-	return sql(newStmt.SQL.String()), args
+	return sql(newStmt.SQL.String()), newStmt.Vars[offset:]
 }
 
 func (e expr) RawExpr() expression {

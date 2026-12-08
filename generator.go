@@ -277,10 +277,14 @@ func (g *Generator) apply(fc interface{}, structs []*generate.QueryStructMeta) {
 func (g *Generator) Execute() {
 	g.info("Start generating code.")
 
-	unitTestTemplate, err := g.preflight()
+	if err := g.preflightModels(); err != nil {
+		g.db.Logger.Error(context.Background(), "generate model struct fail: %s", err)
+		panic("generate model struct fail")
+	}
+	unitTestTemplate, err := g.preflightQuery()
 	if err != nil {
-		g.db.Logger.Error(context.Background(), "prepare generation fail: %s", err)
-		panic(fmt.Errorf("prepare generation fail: %w", err))
+		g.db.Logger.Error(context.Background(), "generate query code fail: %s", err)
+		panic("generate query code fail")
 	}
 
 	if err := g.generateModelFile(); err != nil {
@@ -296,21 +300,25 @@ func (g *Generator) Execute() {
 	g.info("Generate code done.")
 }
 
-// preflight checks inputs shared by the model and query stages before either
-// stage writes output. Checks are repeated when each manifest is consumed, so a
-// later read failure is still reported by the corresponding generation stage.
-func (g *Generator) preflight() (*template.Template, error) {
+// Check shared inputs before writing either stage. Report failures through the
+// same stage and string panic values as generation errors. Manifests are checked
+// again when consumed so later read failures are still reported.
+func (g *Generator) preflightModels() error {
 	if len(g.models) > 0 {
 		modelOutPath, err := g.getModelOutputPath()
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if g.Incremental {
 			if _, _, err := loadManifest(modelOutPath); err != nil {
-				return nil, fmt.Errorf("read model manifest: %w", err)
+				return fmt.Errorf("read model manifest: %w", err)
 			}
 		}
 	}
+	return nil
+}
+
+func (g *Generator) preflightQuery() (*template.Template, error) {
 	if len(g.Data) == 0 {
 		return nil, nil
 	}
@@ -811,7 +819,7 @@ func (g *Generator) output(fileName string, content []byte) error {
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(fileName, result, 0640)
+	return os.WriteFile(fileName, result, 0640)
 }
 
 func (g *Generator) outputWithManifest(fileName string, content []byte, m *genManifest, key string, mu *sync.Mutex) error {
@@ -834,7 +842,7 @@ func (g *Generator) outputWithManifest(fileName string, content []byte, m *genMa
 		// always write
 	}
 
-	if err := writeFileAtomic(fileName, result, 0640); err != nil {
+	if err := os.WriteFile(fileName, result, 0640); err != nil {
 		return err
 	}
 

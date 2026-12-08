@@ -89,8 +89,12 @@ func TestExecutePreflightPreservesModelOutput(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			g, modelDir, modelFile := newPreflightGenerator(t)
 			tt.setup(t, g, modelDir)
-			if got := executePanic(g); got == nil {
-				t.Fatal("Execute succeeded for invalid generation input")
+			wantPanic := "generate query code fail"
+			if tt.name == "corrupt_model_manifest" {
+				wantPanic = "generate model struct fail"
+			}
+			if got := executePanic(g); got != wantPanic {
+				t.Fatalf("Execute panic = %v (%T), want stage string %q", got, got, wantPanic)
 			}
 			got, err := os.ReadFile(modelFile)
 			if err != nil {

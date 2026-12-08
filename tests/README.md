@@ -16,17 +16,6 @@ go run ./cmd/generate-runtime-fixture
 go run ./cmd/generate-runtime-fixture -generic -out fixture/querygeneric
 ```
 
-For a change limited to the `FindInBatch` template, refresh that method in the
-existing MySQL goldens and example DAO without a running database:
-
-```bash
-go run ./cmd/refresh-batch-fixtures -root ..
-```
-
-This command renders the current method template using each generated function's
-model and receiver metadata. It preserves other generated content and does not
-replace the complete schema-based golden check.
-
 The MySQL contracts also regenerate and compare the fixtures in `.expect/`.
 Start the disposable database, then run the suite from the repository root:
 
