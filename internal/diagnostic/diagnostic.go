@@ -77,35 +77,32 @@ func (e *Error) MarshalJSON() ([]byte, error) {
 
 // New constructs an Error and fills an empty message and hint from code.
 func New(code, message string) *Error {
-	if message == "" {
-		message = DefaultMessage(code)
-	}
-	return &Error{Diag: Diagnostic{Code: code, Message: message, Hint: DefaultHint(code)}}
+	return Wrap(nil, code, message)
 }
 
-// Wrap annotates err with code and message.
-// When err is already an Error, non-empty arguments replace its code and
-// message while preserving its existing source and method context.
+// Wrap returns a new Error without modifying err. For an existing *Error,
+// only non-empty arguments replace its code and message. Missing messages
+// and hints use the defaults for the resulting code.
 func Wrap(err error, code, message string) *Error {
-	if err == nil {
-		return New(code, message)
+	var wrapped Error
+	if e, ok := err.(*Error); !ok {
+		wrapped.Err = err
+	} else if e != nil {
+		wrapped = *e
 	}
-	if message == "" {
-		message = DefaultMessage(code)
+	if code != "" {
+		wrapped.Diag.Code = code
 	}
-	if e, ok := err.(*Error); ok {
-		if code != "" {
-			e.Diag.Code = code
-		}
-		if message != "" {
-			e.Diag.Message = message
-		}
-		if e.Diag.Hint == "" {
-			e.Diag.Hint = DefaultHint(e.Diag.Code)
-		}
-		return e
+	if message != "" {
+		wrapped.Diag.Message = message
 	}
-	return &Error{Diag: Diagnostic{Code: code, Message: message, Hint: DefaultHint(code)}, Err: err}
+	if wrapped.Diag.Message == "" {
+		wrapped.Diag.Message = DefaultMessage(wrapped.Diag.Code)
+	}
+	if wrapped.Diag.Hint == "" {
+		wrapped.Diag.Hint = DefaultHint(wrapped.Diag.Code)
+	}
+	return &wrapped
 }
 
 // WithLocation adds source coordinates to err without overwriting coordinates
