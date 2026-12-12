@@ -42,6 +42,44 @@ func TestWrap_FillsDefaultsWhenEmpty(t *testing.T) {
 	}
 }
 
+func TestWrap_PreservesDiagnostic(t *testing.T) {
+	original := Diagnostic{
+		Code: CodeSQLVar, Message: "unknown variable @id", Hint: "Check the id parameter",
+		File: "query.go", Line: 12, Interface: "Query", Method: "FindByID",
+	}
+	err := &Error{Diag: original, Err: assertErr{}}
+	first := WrapCode(err, CodeSQLBuild)
+	second := Wrap(err, CodeTemplateParse, "invalid template")
+
+	for _, tc := range []struct {
+		name    string
+		got     *Error
+		code    string
+		message string
+	}{
+		{"original", err, original.Code, original.Message},
+		{"WrapCode", first, CodeSQLBuild, original.Message},
+		{"Wrap", second, CodeTemplateParse, "invalid template"},
+	} {
+		want := original
+		want.Code, want.Message = tc.code, tc.message
+		if tc.got.Diag != want {
+			t.Errorf("%s: got %+v, want %+v", tc.name, tc.got.Diag, want)
+		}
+		if tc.got.Unwrap() != (assertErr{}) {
+			t.Errorf("%s: lost original cause", tc.name)
+		}
+	}
+}
+
+func TestWrap_FillsMissingDetailsFromExistingCode(t *testing.T) {
+	err := &Error{Diag: Diagnostic{Code: CodeSQLVar}}
+	got := Wrap(err, "", "")
+	if got.Diag.Message != DefaultMessage(CodeSQLVar) || got.Diag.Hint != DefaultHint(CodeSQLVar) {
+		t.Errorf("unexpected defaults: %+v", got.Diag)
+	}
+}
+
 type assertErr struct{}
 
 func (assertErr) Error() string { return "x" }

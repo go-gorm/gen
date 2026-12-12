@@ -5,7 +5,7 @@ func NewCode(code string) *Error {
 	return New(code, "")
 }
 
-// WrapCode annotates err using the default message and hint for code.
+// WrapCode annotates err with code, preserving any existing diagnostic message and hint.
 func WrapCode(err error, code string) *Error {
 	return Wrap(err, code, "")
 }
