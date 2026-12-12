@@ -212,6 +212,40 @@ func TestGeneratedQueryBatchingScopesAndWrites(t *testing.T) {
 	assertUsers(t, remaining, err, "alice", "carol")
 }
 
+func TestGeneratedQueryDoesNotRetainUpdatedPrimaryKey(t *testing.T) {
+	_, q := newSQLiteDB(t)
+	orders := q.Order.WithContext(context.Background())
+	for _, id := range []uint{1, 2} {
+		info, err := orders.Where(q.Order.ID.Eq(id)).Updates(map[string]interface{}{"id": id + 10})
+		if err != nil || info.RowsAffected != 1 {
+			t.Fatalf("update order %d: rows=%d err=%v", id, info.RowsAffected, err)
+		}
+	}
+}
+
+func TestGeneratedQueryDoesNotRetainUnmatchedUpdate(t *testing.T) {
+	_, q := newSQLiteDB(t)
+	orders := q.Order.WithContext(context.Background())
+	info, err := orders.Where(q.Order.ID.Eq(99)).Update(q.Order.ID, 100)
+	if err != nil || info.RowsAffected != 0 {
+		t.Fatalf("update missing order: rows=%d err=%v", info.RowsAffected, err)
+	}
+
+	subquery := orders.Select(q.Order.UserID).Where(q.Order.ID.Eq(1))
+	users, err := q.User.WithContext(context.Background()).Where(q.User.Columns(q.User.ID).In(subquery)).Find()
+	assertUsers(t, users, err, "alice")
+}
+
+func TestGeneratedQueryUpdateColumnReturning(t *testing.T) {
+	_, q := newSQLiteDB(t)
+	orders := q.Order.WithContext(context.Background())
+	var dest fixture.Order
+	info, err := orders.Returning(&dest).Where(q.Order.ID.Eq(1)).UpdateColumn(q.Order.Status, "shipped")
+	if err != nil || info.RowsAffected != 1 || dest.ID != 1 || dest.Status != "shipped" {
+		t.Fatalf("returning order: rows=%d dest=%+v err=%v", info.RowsAffected, dest, err)
+	}
+}
+
 func TestGeneratedQueryUpdatesRawSerializerValue(t *testing.T) {
 	_, q := newSQLiteDB(t)
 	u := q.User.WithContext(context.Background())

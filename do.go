@@ -33,6 +33,7 @@ type DO struct {
 	db        *gorm.DB
 	alias     string // for subquery
 	modelType reflect.Type
+	model     interface{} // original model registered by UseModel
 	tableName string
 
 	backfillData interface{}
@@ -83,6 +84,7 @@ func (d *DO) ReplaceConnPool(pool gorm.ConnPool) {
 // UseModel specify a data model structure as a source for table name
 func (d *DO) UseModel(model interface{}) {
 	d.modelType = d.indirect(model)
+	d.model = model
 	d.db = d.db.Model(model).Session(&gorm.Session{})
 	err := d.db.Statement.Parse(model)
 	if err != nil {
@@ -673,7 +675,7 @@ func (d *DO) FirstOrCreate() (result interface{}, err error) {
 
 // Update ...
 func (d *DO) Update(column field.Expr, value interface{}) (info ResultInfo, err error) {
-	tx := d.prepareTx()
+	tx := d.prepareUpdate()
 	columnStr := column.BuildColumn(d.db.Statement, field.WithoutQuote).String()
 
 	var result *gorm.DB
@@ -693,30 +695,18 @@ func (d *DO) UpdateSimple(columns ...field.AssignExpr) (info ResultInfo, err err
 	if len(columns) == 0 {
 		return
 	}
-	tx := d.prepareTx()
+	tx := d.prepareUpdate()
 	result := tx.Clauses(d.assignSet(columns)).Omit("*").Updates(map[string]interface{}{})
 	return ResultInfo{RowsAffected: result.RowsAffected, Error: result.Error}, result.Error
 }
 
 // Updates ...
 func (d *DO) Updates(value interface{}) (info ResultInfo, err error) {
-	var rawTyp, valTyp reflect.Type
-
-	rawTyp = reflect.TypeOf(value)
-	if rawTyp.Kind() == reflect.Ptr {
-		valTyp = rawTyp.Elem()
+	var tx *gorm.DB
+	if d.backfillData == nil && d.indirect(value) == d.modelType {
+		tx = d.db.Model(value)
 	} else {
-		valTyp = rawTyp
-	}
-
-	tx := d.prepareTx()
-	switch {
-	case valTyp == d.modelType: // use value mode
-		if d.backfillData == nil {
-			tx = tx.Model(value)
-		}
-	case rawTyp.Kind() == reflect.Ptr: // ignore ptr value
-	default:
+		tx = d.prepareUpdate()
 	}
 
 	result := tx.Updates(value)
@@ -725,7 +715,7 @@ func (d *DO) Updates(value interface{}) (info ResultInfo, err error) {
 
 // UpdateColumn ...
 func (d *DO) UpdateColumn(column field.Expr, value interface{}) (info ResultInfo, err error) {
-	tx := d.prepareTx()
+	tx := d.prepareUpdate()
 	columnStr := column.BuildColumn(d.db.Statement, field.WithoutQuote).String()
 
 	var result *gorm.DB
@@ -733,9 +723,9 @@ func (d *DO) UpdateColumn(column field.Expr, value interface{}) (info ResultInfo
 	case field.Expr:
 		result = tx.UpdateColumn(columnStr, value.RawExpr())
 	case SubQuery:
-		result = d.db.UpdateColumn(columnStr, value.underlyingDB())
+		result = tx.UpdateColumn(columnStr, value.underlyingDB())
 	default:
-		result = d.db.UpdateColumn(columnStr, value)
+		result = tx.UpdateColumn(columnStr, value)
 	}
 	return ResultInfo{RowsAffected: result.RowsAffected, Error: result.Error}, result.Error
 }
@@ -745,16 +735,32 @@ func (d *DO) UpdateColumnSimple(columns ...field.AssignExpr) (info ResultInfo, e
 	if len(columns) == 0 {
 		return
 	}
-	tx := d.prepareTx()
+	tx := d.prepareUpdate()
 	result := tx.Clauses(d.assignSetWithoutAutoUpdate(columns)).Omit("*").UpdateColumns(map[string]interface{}{})
 	return ResultInfo{RowsAffected: result.RowsAffected, Error: result.Error}, result.Error
 }
 
 // UpdateColumns ...
 func (d *DO) UpdateColumns(value interface{}) (info ResultInfo, err error) {
-	tx := d.prepareTx()
+	tx := d.prepareUpdate()
 	result := tx.UpdateColumns(value)
 	return ResultInfo{RowsAffected: result.RowsAffected, Error: result.Error}, result.Error
+}
+
+func (d *DO) prepareUpdate() *gorm.DB {
+	if d.backfillData != nil {
+		return d.prepareTx()
+	}
+	model := reflect.ValueOf(d.model)
+	if model.Kind() != reflect.Pointer || model.Elem().Kind() != reflect.Struct || d.db.Statement.Model != d.model {
+		return d.db
+	}
+
+	// GORM writes assignments back to the model even when no rows match.
+	// Copy the shared struct at update time to keep its current primary keys.
+	dest := reflect.New(d.modelType)
+	dest.Elem().Set(model.Elem())
+	return d.db.Model(dest.Interface())
 }
 
 // prepareTx returns a transaction with backfillData model if available

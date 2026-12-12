@@ -450,6 +450,59 @@ type updateColumnSimpleModel struct {
 	Num int
 }
 
+type updateModel struct {
+	ID   int
+	Name string
+}
+
+func TestUpdateDoesNotWriteToSharedModel(t *testing.T) {
+	id := field.NewInt("", "id")
+	for _, tc := range []struct {
+		name   string
+		update func(Dao) (ResultInfo, error)
+	}{
+		{"Update", func(q Dao) (ResultInfo, error) { return q.Update(id, 2) }},
+		{"Updates", func(q Dao) (ResultInfo, error) { return q.Updates(map[string]interface{}{"id": 2}) }},
+		{"UpdateColumn", func(q Dao) (ResultInfo, error) { return q.UpdateColumn(id, 2) }},
+		{"UpdateColumns", func(q Dao) (ResultInfo, error) { return q.UpdateColumns(map[string]interface{}{"id": 2}) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var d DO
+			d.UseDB(db.Session(&gorm.Session{DryRun: true, NewDB: true}))
+			model := &updateModel{}
+			d.UseModel(model)
+			if _, err := tc.update(d.Where(id.Eq(1))); err != nil {
+				t.Fatal(err)
+			}
+			if model.ID != 0 {
+				t.Fatalf("update wrote ID %d to the shared model", model.ID)
+			}
+		})
+	}
+}
+
+func TestUpdatePreservesModelValues(t *testing.T) {
+	var d DO
+	l := &captureLogger{}
+	d.UseDB(db.Session(&gorm.Session{DryRun: true, NewDB: true, Logger: l}))
+	model := &updateModel{}
+	d.UseModel(model)
+	model.ID = 7
+	name := field.NewString("", "name")
+	if _, err := d.Update(name, "updated"); err != nil || !strings.Contains(l.lastSQL, "WHERE `id` = 7") {
+		t.Fatalf("update lost the model's primary key: %s, err=%v", l.lastSQL, err)
+	}
+	if _, err := d.Updates(&updateModel{ID: 9, Name: "struct"}); err != nil || !strings.Contains(l.lastSQL, "WHERE `id` = 9") {
+		t.Fatalf("update lost the supplied struct's primary key: %s, err=%v", l.lastSQL, err)
+	}
+
+	replacement := &updateModel{ID: 8}
+	d.ReplaceDB(d.UnderlyingDB().Model(replacement))
+	if _, err := d.Update(name, "replacement"); err != nil || replacement.Name != "replacement" {
+		t.Fatalf("replacement model = %+v, err = %v", replacement, err)
+	}
+}
+
 func TestUpdateColumnSimpleNoUpdatedAt(t *testing.T) {
 	l := &captureLogger{}
 	dry := db.Session(&gorm.Session{DryRun: true, NewDB: true, Logger: l})
