@@ -530,6 +530,26 @@ func TestExpr_BuildColumn(t *testing.T) {
 	}
 }
 
+func TestNullLiteral(t *testing.T) {
+	for _, tt := range []struct {
+		expr field.Expr
+		want string
+	}{
+		{field.NULL, "NULL"},
+		{field.NULL.As("missing value"), "NULL AS `missing value`"},
+		{field.NewField("", "NULL"), "`NULL`"},
+	} {
+		stmt := field.GetStatement()
+		tt.expr.Build(stmt)
+		if got := stmt.SQL.String(); got != tt.want {
+			t.Errorf("Build() = %q, want %q", got, tt.want)
+		}
+		if got, args := tt.expr.BuildWithArgs(stmt); got.String() != tt.want || len(args) != 0 {
+			t.Errorf("BuildWithArgs() = %q, %v, want %q, no args", got, args, tt.want)
+		}
+	}
+}
+
 func BenchmarkExpr_Count(b *testing.B) {
 	id := field.NewUint("", "id")
 	for i := 0; i < b.N; i++ {
