@@ -121,6 +121,13 @@ func (e expr) BuildColumn(stmt *gorm.Statement, opts ...BuildOpt) sql {
 		}
 		return "*"
 	}
+	if e.col.Raw && col.Table == "" && !col.Raw {
+		// GORM's Raw flag also applies to the alias.
+		col.Raw = true
+		if col.Alias != "" {
+			col.Alias = stmt.Quote(col.Alias)
+		}
+	}
 	return sql(stmt.Quote(col))
 }
 
