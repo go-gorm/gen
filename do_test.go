@@ -532,6 +532,82 @@ type deleteReturningModel struct {
 
 func (deleteReturningModel) TableName() string { return "records" }
 
+func TestDeleteModelArguments(t *testing.T) {
+	base, err := gorm.Open(tests.DummyDialector{}, &gorm.Config{DryRun: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var vars []interface{}
+	if err := base.Callback().Delete().After("gorm:delete").Register("test:vars", func(tx *gorm.DB) {
+		vars = tx.Statement.Vars
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var d DO
+	d.UseDB(base)
+	d.UseModel(deleteReturningModel{})
+	for _, tt := range []struct {
+		name string
+		arg  interface{}
+		want []interface{}
+	}{
+		{"pointer", &deleteReturningModel{ID: 1}, []interface{}{int64(1)}},
+		{"values", []deleteReturningModel{{ID: 2}, {ID: 3}}, []interface{}{int64(2), int64(3)}},
+		{"pointers", []*deleteReturningModel{{ID: 4}, {ID: 5}}, []interface{}{int64(4), int64(5)}},
+		{"pointer array", [2]*deleteReturningModel{{ID: 6}, {ID: 7}}, []interface{}{int64(6), int64(7)}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			info, err := d.Delete(tt.arg)
+			if err != nil || info.Error != nil {
+				t.Fatalf("Delete: %v, %v", err, info.Error)
+			}
+			if !reflect.DeepEqual(vars, tt.want) {
+				t.Errorf("delete keys = %v, want %v", vars, tt.want)
+			}
+		})
+	}
+	// Generated wrappers call Delete with a typed nil slice when no models are supplied.
+	var empty []*deleteReturningModel
+	if _, err := d.Delete(empty); err != gorm.ErrMissingWhereClause {
+		t.Errorf("unscoped delete error = %v, want missing WHERE clause", err)
+	}
+	if _, err := d.Where(field.NewInt("", "id").Eq(6)).Delete(empty); err != nil {
+		t.Errorf("conditional delete: %v", err)
+	}
+}
+
+func TestDeleteInvalidArguments(t *testing.T) {
+	log := &captureLogger{}
+	var d DO
+	d.UseDB(db.Session(&gorm.Session{DryRun: true, NewDB: true, Logger: log}))
+	d.UseModel(deleteReturningModel{})
+	for _, tt := range []struct {
+		name string
+		dao  Dao
+		args []interface{}
+		want error
+	}{
+		{"table", Table(d.Select()), nil, gorm.ErrModelValueRequired},
+		{"nil", &d, []interface{}{nil}, gorm.ErrInvalidData},
+		{"nil pointer", &d, []interface{}{(*deleteReturningModel)(nil)}, gorm.ErrInvalidData},
+		{"nil element", &d, []interface{}{[]*deleteReturningModel{nil}}, gorm.ErrInvalidData},
+		{"wrong model", &d, []interface{}{[]*User{{ID: 1}}}, gorm.ErrInvalidData},
+		{"empty string", &d, []interface{}{""}, gorm.ErrInvalidData},
+		{"multiple arguments", &d, []interface{}{[]*deleteReturningModel{{ID: 1}}, nil}, gorm.ErrInvalidData},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			log.lastSQL = ""
+			info, err := tt.dao.Delete(tt.args...)
+			if err != tt.want || info.Error != tt.want || info.RowsAffected != 0 {
+				t.Fatalf("Delete = %+v, %v, want %v", info, err, tt.want)
+			}
+			if log.lastSQL != "" {
+				t.Errorf("unexpected SQL: %s", log.lastSQL)
+			}
+		})
+	}
+}
+
 func TestDeleteReturningBackfillDest(t *testing.T) {
 	base, err := gorm.Open(postgresDialector{}, &gorm.Config{})
 	if err != nil {

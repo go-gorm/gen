@@ -792,23 +792,60 @@ func (d *DO) assignSetWithoutAutoUpdate(exprs []field.AssignExpr) (set clause.Se
 	return set
 }
 
-// Delete ...
+// Delete accepts a model pointer or a slice or array of models or model pointers.
+// With no models, the query conditions select the rows to delete.
 func (d *DO) Delete(models ...interface{}) (info ResultInfo, err error) {
-	var result *gorm.DB
-	tx := d.prepareTx()
-	if d.backfillData != nil && len(models) == 0 {
-		result = tx.Delete(d.backfillData)
-	} else if len(models) == 0 || reflect.ValueOf(models[0]).Len() == 0 {
-		result = tx.Delete(reflect.New(d.modelType).Interface())
-	} else {
-		targets := reflect.MakeSlice(reflect.SliceOf(reflect.PtrTo(d.modelType)), 0, len(models))
-		value := reflect.ValueOf(models[0])
-		for i := 0; i < value.Len(); i++ {
-			targets = reflect.Append(targets, value.Index(i))
-		}
-		result = tx.Delete(targets.Interface())
+	target, err := d.deleteTarget(models)
+	if err != nil {
+		return ResultInfo{Error: err}, err
 	}
+	result := d.prepareTx().Delete(target)
 	return ResultInfo{RowsAffected: result.RowsAffected, Error: result.Error}, result.Error
+}
+
+func (d *DO) deleteTarget(models []interface{}) (interface{}, error) {
+	if len(models) == 0 && d.backfillData != nil {
+		return d.backfillData, nil
+	}
+	if d.modelType == nil {
+		return nil, gorm.ErrModelValueRequired
+	}
+	if len(models) == 0 {
+		return reflect.New(d.modelType).Interface(), nil
+	}
+	if len(models) != 1 {
+		return nil, gorm.ErrInvalidData
+	}
+
+	value := reflect.ValueOf(models[0])
+	ptrType := reflect.PtrTo(d.modelType)
+	if value.Kind() == reflect.Ptr && value.Type() == ptrType && !value.IsNil() {
+		return models[0], nil
+	}
+	if value.Kind() != reflect.Slice && value.Kind() != reflect.Array {
+		return nil, gorm.ErrInvalidData
+	}
+	elem := value.Type().Elem()
+	if elem != d.modelType && elem != ptrType {
+		return nil, gorm.ErrInvalidData
+	}
+	if value.Len() == 0 {
+		// Generated wrappers pass an empty slice for Delete().
+		return reflect.New(d.modelType).Interface(), nil
+	}
+	if elem == ptrType {
+		for i := 0; i < value.Len(); i++ {
+			if value.Index(i).IsNil() {
+				return nil, gorm.ErrInvalidData
+			}
+		}
+	}
+	if value.Kind() == reflect.Array {
+		targets := reflect.MakeSlice(reflect.SliceOf(elem), value.Len(), value.Len())
+		reflect.Copy(targets, value)
+		return targets.Interface(), nil
+	}
+	return models[0], nil
 }
 
 // Count ...
