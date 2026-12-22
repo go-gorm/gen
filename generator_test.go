@@ -2,6 +2,7 @@ package gen
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -40,6 +41,22 @@ func TestConfig(t *testing.T) {
 		ModelPkgPath: "models",
 
 		queryPkgName: "query",
+	}
+}
+
+func TestWithImportPkgPathPreservesInput(t *testing.T) {
+	paths := []string{" time ", `"encoding/json"`, "net/url"}
+	original := slices.Clone(paths)
+	var cfg Config
+	cfg.WithImportPkgPath("fmt")
+	cfg.WithImportPkgPath(paths...)
+
+	if !slices.Equal(paths, original) {
+		t.Errorf("caller paths changed from %q to %q", original, paths)
+	}
+	want := []string{`"fmt"`, `"time"`, `"encoding/json"`, `"net/url"`}
+	if !slices.Equal(cfg.importPkgPaths, want) {
+		t.Errorf("import paths = %q, want %q", cfg.importPkgPaths, want)
 	}
 }
 
