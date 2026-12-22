@@ -115,14 +115,13 @@ func (cfg *Config) WithJSONTagNameStrategy(ns func(columnName string) (tagConten
 
 // WithImportPkgPath specify import package path
 func (cfg *Config) WithImportPkgPath(paths ...string) {
-	for i, path := range paths {
+	for _, path := range paths {
 		path = strings.TrimSpace(path)
 		if len(path) > 0 && path[0] != '"' && path[len(path)-1] != '"' { // without quote
 			path = `"` + path + `"`
 		}
-		paths[i] = path
+		cfg.importPkgPaths = append(cfg.importPkgPaths, path)
 	}
-	cfg.importPkgPaths = append(cfg.importPkgPaths, paths...)
 }
 
 // WithDataTypesNullType configures the types of fields to use their datatypes nullable counterparts.
