@@ -42,8 +42,11 @@ type Field interface {
 	Comment() string
 }
 
-// CheckObject check ojbect
+// CheckObject validates the object and its fields.
 func CheckObject(obj Object) error {
+	if obj == nil {
+		return errors.New("object cannot be nil")
+	}
 	if obj.StructName() == "" {
 		return errors.New("Object's StructName() cannot be empty")
 	}

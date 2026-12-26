@@ -36,6 +36,7 @@ func TestCheckObject(t *testing.T) {
 		object  Object
 		wantErr bool
 	}{
+		{name: "nil object", object: nil, wantErr: true},
 		{name: "empty struct name", object: testObject{}, wantErr: true},
 		{
 			name: "empty field name",
