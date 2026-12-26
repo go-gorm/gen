@@ -295,3 +295,46 @@ func TestExecuteRejectsCorruptManifestBeforeWritingGeneratedFiles(t *testing.T) 
 		t.Fatalf("corrupt manifest left partial output: %v", entries)
 	}
 }
+
+func TestDefaultQueryReservedNames(t *testing.T) {
+	type Q struct{ ID uint }
+	type Query struct{ ID uint }
+	type QueryTx struct{ ID uint }
+	type Use struct{ ID uint }
+	type SetDefault struct{ ID uint }
+
+	models := []interface{}{Q{}, Query{}, QueryTx{}, Use{}, SetDefault{}}
+	for _, model := range models {
+		name := reflect.TypeOf(model).Name()
+		t.Run(name, func(t *testing.T) {
+			out := filepath.Join(t.TempDir(), "query")
+			g := newManifestGenerator(t, out, false, false, WithDefaultQuery|WithoutContext, model)
+			err := g.generateQueryFile()
+			if err == nil || !strings.Contains(err.Error(), `"`+name+`"`) || !strings.Contains(err.Error(), "WithDefaultQuery") {
+				t.Fatalf("expected a name conflict for %s with WithDefaultQuery, got %v", name, err)
+			}
+			if files, err := os.ReadDir(out); err != nil || len(files) != 0 {
+				t.Fatalf("expected no query files, got %v, %v", files, err)
+			}
+		})
+	}
+
+	out := filepath.Join(t.TempDir(), "query")
+	g := newManifestGenerator(t, out, false, true, 0, models...)
+	if err := g.generateQueryFile(); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(g.OutFile)
+	if err != nil || !strings.Contains(string(before), "Query:") {
+		t.Fatalf("expected Query field without WithDefaultQuery, got %s, %v", before, err)
+	}
+
+	// A previous run without default query variables may have retained these names.
+	merged := newManifestGenerator(t, out, false, true, WithDefaultQuery, ManifestUserFixture{})
+	if err := merged.generateQueryFile(); err == nil || !strings.Contains(err.Error(), "WithDefaultQuery") {
+		t.Fatalf("expected a conflict with a retained model, got %v", err)
+	}
+	if after, err := os.ReadFile(g.OutFile); err != nil || !reflect.DeepEqual(before, after) {
+		t.Fatalf("merge changed query output: %v", err)
+	}
+}
