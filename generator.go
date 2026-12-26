@@ -324,6 +324,22 @@ func (g *Generator) generateQueryFile() (err error) {
 		manifest.Mode = uint(g.Mode)
 	}
 
+	genForRoot := *g
+	if g.MergeQuery {
+		mergedTables, dataForGenGo := g.buildMergedQueryData(manifest)
+		manifest.Tables = mergedTables
+		genForRoot.Data = dataForGenGo
+	}
+
+	// Default query variables share the package namespace with these declarations.
+	if g.judgeMode(WithDefaultQuery) {
+		for _, name := range []string{"Q", "Query", "QueryTx", "SetDefault", "Use"} {
+			if _, ok := genForRoot.Data[name]; ok {
+				return fmt.Errorf("model name %q conflicts with a generated declaration (rename the model or disable WithDefaultQuery)", name)
+			}
+		}
+	}
+
 	errs := newAbortGroup()
 	pool := pools.NewPool(concurrent)
 	// generate query code for all struct, stopping as soon as any table fails
@@ -360,13 +376,6 @@ queryLoop:
 	<-pool.AsyncWaitAll()
 	if err := errs.Err(); err != nil {
 		return err
-	}
-
-	genForRoot := *g
-	if g.MergeQuery {
-		mergedTables, dataForGenGo := g.buildMergedQueryData(manifest)
-		manifest.Tables = mergedTables
-		genForRoot.Data = dataForGenGo
 	}
 
 	// generate query file
