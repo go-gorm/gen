@@ -119,6 +119,34 @@ func TestSerializerFieldPreservesValueSerializerBehavior(t *testing.T) {
 	})
 }
 
+func TestValuerTypeWithoutSchema(t *testing.T) {
+	missingSchema := newSerializedTestDB(t)
+	missingSchema.Statement.Schema = nil
+	missingStatement := newSerializedTestDB(t)
+	missingStatement.Statement = nil
+
+	for _, tt := range []struct {
+		name string
+		db   *gorm.DB
+	}{
+		{"missing schema", missingSchema},
+		{"missing statement", missingStatement},
+		{"zero DB", &gorm.DB{}},
+		{"nil DB", nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			value := testSerializerValuer{value: "converted"}
+			got := (ValuerType{Column: "photos", Value: value}).GormValue(context.Background(), tt.db)
+			if tt.db != nil && tt.db.Error == nil {
+				t.Fatal("GormValue() error = nil")
+			}
+			if got.SQL != "?" || !reflect.DeepEqual(got.Vars, []interface{}{value}) {
+				t.Fatalf("GormValue() fallback = %#v", got)
+			}
+		})
+	}
+}
+
 func TestSchemaSerializerValueReportsInvalidSchemaState(t *testing.T) {
 	tests := []struct {
 		name   string

@@ -2,6 +2,7 @@ package field
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"reflect"
 
@@ -22,8 +23,20 @@ type ValuerType struct {
 // Conversion errors are recorded on db and the returned expression still uses
 // a bind variable so statement construction remains parameterized.
 func (v ValuerType) GormValue(ctx context.Context, db *gorm.DB) (expr clause.Expr) {
-	stmt := db.Statement.Schema
-	field := stmt.LookUpField(v.Column)
+	if db == nil || db.Statement == nil || db.Statement.Schema == nil {
+		if db != nil {
+			err := fmt.Errorf("field: schema is unavailable for serialized column %q", v.Column)
+			if db.Config == nil {
+				// AddError consults Config even when the DB is uninitialized.
+				db.Error = errors.Join(db.Error, err)
+			} else {
+				_ = db.AddError(err)
+			}
+		}
+		return clause.Expr{SQL: "?", Vars: []interface{}{v.Value}}
+	}
+
+	field := db.Statement.Schema.LookUpField(v.Column)
 	newValue, err := v.Value.Value(ctx, field, reflect.ValueOf(v.Value), v.Value)
 	_ = db.AddError(err)
 	return clause.Expr{SQL: "?", Vars: []interface{}{newValue}}
