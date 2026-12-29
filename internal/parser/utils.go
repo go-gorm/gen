@@ -30,10 +30,15 @@ func getParamList(fields *ast.FieldList) []Param {
 	return pars
 }
 
-func fixParamPackagePath(imports map[string]string, params []Param) {
-	for i := range params {
-		if importPath, exist := imports[params[i].Package]; exist {
-			params[i].PkgPath = importPath
+func (i *InterfaceSet) fixParamPackagePath(params []Param) {
+	for idx := range params {
+		name := params[idx].Package
+		if name == "" || name == "UNDEFINED" {
+			continue
 		}
+		if i.imports[name] == "" && len(i.unaliased) > 0 {
+			i.resolveImports()
+		}
+		params[idx].PkgPath = i.imports[name]
 	}
 }
