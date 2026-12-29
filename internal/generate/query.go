@@ -163,6 +163,10 @@ func (b *QueryStructMeta) HasUniqueIndex() bool {
 		if len(f.GORMTag[field.TagKeyGormUniqueIndex]) > 0 {
 			return true
 		}
+		// parseStruct stores GORM's uppercased tag settings in Tag.
+		if b.Source == model.Struct && f.Tag["UNIQUEINDEX"] != "" {
+			return true
+		}
 	}
 	return false
 }

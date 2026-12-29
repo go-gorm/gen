@@ -1,7 +1,10 @@
 package gen
 
 import (
+	"bytes"
 	"context"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -27,6 +30,42 @@ func TestFieldNew(t *testing.T) {
 	f2 := opt2(nil)
 	if f2.ColumnName != "" {
 		t.Errorf("FieldNew without gorm:column tag: expected empty ColumnName, got '%s'", f2.ColumnName)
+	}
+}
+
+func TestApplyBasicUniqueIndexUnitTests(t *testing.T) {
+	type UniqueUser struct {
+		ID    uint
+		Email string `gorm:"uniqueIndex"`
+	}
+	type NamedUniqueUser struct {
+		ID    uint
+		Email string `gorm:"uniqueIndex:idx_email"`
+	}
+	type IndexedUser struct {
+		ID    uint
+		Email string `gorm:"index"`
+	}
+
+	g := NewGenerator(Config{OutPath: filepath.Join(t.TempDir(), "query"), WithUnitTest: true})
+	g.ApplyBasic(UniqueUser{}, NamedUniqueUser{}, IndexedUser{})
+	g.Execute()
+
+	for _, tt := range []struct {
+		file      string
+		wantBatch bool
+	}{
+		{"unique_users.gen_test.go", false},
+		{"named_unique_users.gen_test.go", false},
+		{"indexed_users.gen_test.go", true},
+	} {
+		src, err := os.ReadFile(filepath.Join(g.OutPath, tt.file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := bytes.Contains(src, []byte(".CreateInBatches(")); got != tt.wantBatch {
+			t.Errorf("%s: CreateInBatches present = %t, want %t", tt.file, got, tt.wantBatch)
+		}
 	}
 }
 
