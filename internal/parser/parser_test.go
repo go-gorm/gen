@@ -115,6 +115,41 @@ func TestParseShadowedAnyStaysUserType(t *testing.T) {
 	}
 }
 
+func TestParseParamImportPaths(t *testing.T) {
+	info := parseInterface(t, `package diy
+
+import (
+	"math/rand/v2"
+	legacy "math/rand"
+	"time"
+)
+
+type Filter interface {
+	Find(r *rand.Rand, old *legacy.Rand, at time.Time) error
+}
+`, "Filter")
+
+	for idx, want := range []string{`"math/rand/v2"`, `"math/rand"`, `"time"`} {
+		p := info.Methods[0].Params[idx]
+		if p.PkgPath != want {
+			t.Errorf("%s: PkgPath = %q, want %q", p.Name, p.PkgPath, want)
+		}
+	}
+}
+
+func TestParseParamImportPathFallback(t *testing.T) {
+	t.Setenv("GOPROXY", "off")
+	info := parseInterface(t, `package diy
+import "example.invalid/missing"
+type Filter interface {
+	Find(v missing.Value) error
+}
+`, "Filter")
+	if got, want := info.Methods[0].Params[0].PkgPath, `"example.invalid/missing"`; got != want {
+		t.Errorf("PkgPath = %q, want %q", got, want)
+	}
+}
+
 func TestParamIsInterface(t *testing.T) {
 	for _, c := range []struct {
 		p    Param

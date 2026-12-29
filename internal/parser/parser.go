@@ -10,12 +10,15 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"golang.org/x/tools/go/packages"
 )
 
 // InterfaceSet ...
 type InterfaceSet struct {
 	Interfaces []InterfaceInfo   // interfaces discovered in the requested source packages
 	imports    map[string]string // package name -> quoted "package path"
+	unaliased  []string          // import paths awaiting package name lookup
 	fset       *token.FileSet
 	filename   string
 }
@@ -66,18 +69,12 @@ func (i *InterfaceSet) ParseFile(paths []*InterfacePath, structNames []string) e
 func (i *InterfaceSet) Visit(n ast.Node) (w ast.Visitor) {
 	switch n := n.(type) {
 	case *ast.ImportSpec:
-		importName, _ := strconv.Unquote(n.Path.Value)
-		importName = path.Base(importName)
-		if n.Name != nil {
-			name := n.Name.Name
-			// ignore dummy imports
-			// TODO: full support for dot imports requires type checking the whole package
-			if name == "_" || name == "." {
-				return i
-			}
-			importName = name
+		if n.Name == nil {
+			importPath, _ := strconv.Unquote(n.Path.Value)
+			i.unaliased = append(i.unaliased, importPath)
+		} else if name := n.Name.Name; name != "_" && name != "." {
+			i.imports[name] = n.Path.Value
 		}
-		i.imports[importName] = n.Path.Value
 	case *ast.TypeSpec:
 		if data, ok := n.Type.(*ast.InterfaceType); ok {
 			r := InterfaceInfo{
@@ -112,7 +109,7 @@ func (i *InterfaceSet) Visit(n ast.Node) (w ast.Visitor) {
 					if strings.Contains(method.Doc, "gen:skip") {
 						method.SkipImpl = true
 					}
-					fixParamPackagePath(i.imports, method.Params)
+					i.fixParamPackagePath(method.Params)
 					r.Methods = append(r.Methods, method)
 				}
 			}
@@ -145,6 +142,30 @@ func (i *InterfaceSet) getInterfaceFromFile(filename string, name, Package strin
 	}
 
 	return matched, nil
+}
+
+// Resolve unaliased imports in one batch when a parameter needs a package
+// name. The declared name can differ from the path base (math/rand/v2 is rand).
+func (i *InterfaceSet) resolveImports() {
+	pkgs, _ := packages.Load(&packages.Config{
+		Mode: packages.NeedName,
+		Dir:  filepath.Dir(i.filename),
+	}, i.unaliased...)
+	names := make(map[string]string, len(pkgs))
+	for _, pkg := range pkgs {
+		names[pkg.PkgPath] = pkg.Name
+	}
+	for _, importPath := range i.unaliased {
+		name := names[importPath]
+		if name == "" {
+			// Keep the old best-effort lookup when package metadata is unavailable.
+			name = path.Base(importPath)
+		}
+		if _, ok := i.imports[name]; !ok {
+			i.imports[name] = strconv.Quote(importPath)
+		}
+	}
+	i.unaliased = nil
 }
 
 // Param parameters in method
