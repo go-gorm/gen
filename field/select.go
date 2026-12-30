@@ -37,13 +37,13 @@ func SelectColumns(stmt *gorm.Statement, columns []Expr) ([]string, bool) {
 		}
 		start := b.Len()
 		if c.Table != "" {
-			stmt.DB.Dialector.QuoteTo(&b, c.Table)
+			stmt.Dialector.QuoteTo(&b, c.Table)
 			b.WriteByte('.')
 		}
-		stmt.DB.Dialector.QuoteTo(&b, c.Name)
+		stmt.Dialector.QuoteTo(&b, c.Name)
 		if c.Alias != "" {
 			b.WriteString(" AS ")
-			stmt.DB.Dialector.QuoteTo(&b, c.Alias)
+			stmt.Dialector.QuoteTo(&b, c.Alias)
 		}
 		names[i] = b.String()[start:]
 		// Preserve the existing Select(string, args...) placeholder rules.
