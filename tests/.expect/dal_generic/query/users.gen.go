@@ -26,7 +26,7 @@ func newUser(db *gorm.DB, opts ...gen.DOOption) user {
 	_user.userDo.IWithDO = gen.WithDOFunc[IUserDo](_user.userDo.withDO)
 
 	_user.userDo.UseDB(db, opts...)
-	_user.userDo.UseModel(&model.User{})
+	gen.UseModel(&_user.userDo.DO, &model.User{})
 
 	tableName := _user.userDo.TableName()
 	_user.ALL = field.NewAsterisk(tableName)

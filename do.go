@@ -32,7 +32,7 @@ type DO struct {
 	*DOConfig
 	db        *gorm.DB
 	alias     string // for subquery
-	modelType reflect.Type
+	model     resultModel
 	tableName string
 
 	backfillData interface{}
@@ -82,7 +82,11 @@ func (d *DO) ReplaceConnPool(pool gorm.ConnPool) {
 
 // UseModel specify a data model structure as a source for table name
 func (d *DO) UseModel(model interface{}) {
-	d.modelType = d.indirect(model)
+	d.useModel(model, dynamicModel{d.indirect(model)})
+}
+
+func (d *DO) useModel(model interface{}, result resultModel) {
+	d.model = result
 	d.db = d.db.Model(model).Session(&gorm.Session{})
 	err := d.db.Statement.Parse(model)
 	if err != nil {
@@ -618,7 +622,7 @@ func (d *DO) Last() (result interface{}, err error) {
 }
 
 func (d *DO) singleQuery(query func(dest interface{}, conds ...interface{}) *gorm.DB) (result interface{}, err error) {
-	if d.modelType == nil {
+	if d.model == nil {
 		return d.singleScan()
 	}
 
@@ -637,17 +641,10 @@ func (d *DO) singleScan() (result interface{}, err error) {
 
 // Find ...
 func (d *DO) Find() (results interface{}, err error) {
-	return d.multiQuery(d.db.Find)
-}
-
-func (d *DO) multiQuery(query func(dest interface{}, conds ...interface{}) *gorm.DB) (results interface{}, err error) {
-	if d.modelType == nil {
+	if d.model == nil {
 		return d.findToMap()
 	}
-
-	resultsPtr := d.newResultSlicePointer()
-	err = query(resultsPtr).Error
-	return reflect.Indirect(reflect.ValueOf(resultsPtr)).Interface(), err
+	return d.model.find(d.db)
 }
 
 func (d *DO) findToMap() (interface{}, error) {
@@ -711,7 +708,7 @@ func (d *DO) Updates(value interface{}) (info ResultInfo, err error) {
 
 	tx := d.prepareTx()
 	switch {
-	case valTyp == d.modelType: // use value mode
+	case d.model != nil && valTyp == d.model.modelType(): // use value mode
 		if d.backfillData == nil {
 			tx = tx.Model(value)
 		}
@@ -799,9 +796,9 @@ func (d *DO) Delete(models ...interface{}) (info ResultInfo, err error) {
 	if d.backfillData != nil && len(models) == 0 {
 		result = tx.Delete(d.backfillData)
 	} else if len(models) == 0 || reflect.ValueOf(models[0]).Len() == 0 {
-		result = tx.Delete(reflect.New(d.modelType).Interface())
+		result = tx.Delete(d.model.newResult())
 	} else {
-		targets := reflect.MakeSlice(reflect.SliceOf(reflect.PtrTo(d.modelType)), 0, len(models))
+		targets := reflect.MakeSlice(reflect.SliceOf(reflect.PtrTo(d.model.modelType())), 0, len(models))
 		value := reflect.ValueOf(models[0])
 		for i := 0; i < value.Len(); i++ {
 			targets = reflect.Append(targets, value.Index(i))
@@ -852,14 +849,10 @@ func (d *DO) newResultPointer() interface{} {
 	if d.backfillData != nil {
 		return d.backfillData
 	}
-	if d.modelType == nil {
+	if d.model == nil {
 		return nil
 	}
-	return reflect.New(d.modelType).Interface()
-}
-
-func (d *DO) newResultSlicePointer() interface{} {
-	return reflect.New(reflect.SliceOf(reflect.PtrTo(d.modelType))).Interface()
+	return d.model.newResult()
 }
 
 // AddError records err on the underlying GORM statement and returns the

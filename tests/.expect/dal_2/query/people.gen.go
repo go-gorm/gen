@@ -23,7 +23,7 @@ func newPerson(db *gorm.DB, opts ...gen.DOOption) person {
 	_person := person{}
 
 	_person.personDo.UseDB(db, opts...)
-	_person.personDo.UseModel(&model.Person{})
+	gen.UseModel(&_person.personDo.DO, &model.Person{})
 
 	tableName := _person.personDo.TableName()
 	_person.ALL = field.NewAsterisk(tableName)

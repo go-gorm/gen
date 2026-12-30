@@ -24,7 +24,7 @@ func newCompany(db *gorm.DB, opts ...gen.DOOption) company {
 	_company := company{}
 
 	_company.companyDo.UseDB(db, opts...)
-	_company.companyDo.UseModel(&model.Company{})
+	gen.UseModel(&_company.companyDo.DO, &model.Company{})
 
 	tableName := _company.companyDo.TableName()
 	_company.ALL = field.NewAsterisk(tableName)

@@ -24,7 +24,7 @@ func newComment(db *gorm.DB, opts ...gen.DOOption) comment {
 	_comment := comment{}
 
 	_comment.commentDo.UseDB(db, opts...)
-	_comment.commentDo.UseModel(&tests_test.Comment{})
+	gen.UseModel(&_comment.commentDo.DO, &tests_test.Comment{})
 
 	tableName := _comment.commentDo.TableName()
 	_comment.ALL = field.NewAsterisk(tableName)
