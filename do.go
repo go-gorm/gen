@@ -261,6 +261,10 @@ func (d *DO) Order(columns ...field.Expr) Dao {
 }
 
 func (d *DO) toOrderValue(columns ...field.Expr) string {
+	if query, ok := field.OrderColumns(d.db.Statement, columns); ok {
+		return d.db.Explain(query)
+	}
+
 	// eager build Columns
 	stmt := &gorm.Statement{DB: d.db.Statement.DB, Table: d.db.Statement.Table, Schema: d.db.Statement.Schema}
 
