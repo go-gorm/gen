@@ -24,7 +24,7 @@ func newCreditCard(db *gorm.DB, opts ...gen.DOOption) creditCard {
 	_creditCard := creditCard{}
 
 	_creditCard.creditCardDo.UseDB(db, opts...)
-	_creditCard.creditCardDo.UseModel(&model.CreditCard{})
+	gen.UseModel(&_creditCard.creditCardDo.DO, &model.CreditCard{})
 
 	tableName := _creditCard.creditCardDo.TableName()
 	_creditCard.ALL = field.NewAsterisk(tableName)

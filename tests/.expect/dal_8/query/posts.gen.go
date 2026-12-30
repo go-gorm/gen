@@ -24,7 +24,7 @@ func newPost(db *gorm.DB, opts ...gen.DOOption) post {
 	_post := post{}
 
 	_post.postDo.UseDB(db, opts...)
-	_post.postDo.UseModel(&tests_test.Post{})
+	gen.UseModel(&_post.postDo.DO, &tests_test.Post{})
 
 	tableName := _post.postDo.TableName()
 	_post.ALL = field.NewAsterisk(tableName)

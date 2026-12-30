@@ -24,7 +24,7 @@ func newOrder(db *gorm.DB, opts ...gen.DOOption) order {
 	_order := order{}
 
 	_order.orderDo.UseDB(db, opts...)
-	_order.orderDo.UseModel(&model.Order{})
+	gen.UseModel(&_order.orderDo.DO, &model.Order{})
 
 	tableName := _order.orderDo.TableName()
 	_order.ALL = field.NewAsterisk(tableName)

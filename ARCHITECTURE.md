@@ -116,7 +116,7 @@ type DO struct {
     *DOConfig
     db        *gorm.DB
     alias     string
-    modelType reflect.Type
+    model     resultModel
     tableName string
     backfillData interface{}
 }
@@ -137,12 +137,17 @@ and each generated `<table>.gen.go` constructor (template `createMethod`) does:
 
 ```go
 _x.UserDo.UseDB(db, opts...)
-_x.UserDo.UseModel(&model.User{})
+gen.UseModel(&_x.UserDo.DO, &model.User{})
 _x.ALL = field.NewAsterisk(tableName)
 _x.ID = field.NewInt64(tableName, "id") // typed field.Expr per column
 ```
 
-so `Where(u.Age.Gt(18))` produces a `field.Expr` (a `Condition`, see `interface.go`), which
+The generated constructor installs a zero-size typed model descriptor. It allocates
+a fresh `*T` for a single row or a `[]*T` destination for a list. Existing callers of
+`DO.UseModel` can continue to supply a model dynamically. Both paths use the same
+GORM finishers, callbacks and row mapping.
+
+`Where(u.Age.Gt(18))` produces a `field.Expr` (a `Condition`, see `interface.go`), which
 `DO.Where` converts to GORM `clause.Expression`s via `condToExpression` (condition.go). Because
 `DO` itself implements `Condition.BeCond()` by dumping its accumulated WHERE expressions, a DAO
 can be nested as a subquery (`Dao` embeds `SubQuery`). `interface.go` defines the contracts:
@@ -179,7 +184,7 @@ through `IWithDO`/`WithDOFunc[T]`.
    `modifyField` (mutate, e.g. `FieldType`, `FieldRename`) → append `CreateFieldOpt`-produced
    fields (e.g. `FieldRelate` associations) at the end.
 6. Back in `GenerateModelAs`, the meta is stored in `g.models[ModelStructName]`.
-7. **DAO registration** — the user also calls `g.ApplyBasic(g.GenerateModel("users")...)` or
+7. **DAO registration** — the user also calls `g.ApplyBasic(model.User{})` or
    passes the metas; `apply` (generator.go) calls `parser.GetInterfacePath(fc)` to locate the
    interface source file (even for the trivial `func(){}` of `ApplyBasic`),
    `InterfaceSet.ParseFile` parses it, then `generate.BuildDIYMethod`

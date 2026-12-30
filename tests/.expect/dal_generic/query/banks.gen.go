@@ -21,7 +21,7 @@ func newBank(db *gorm.DB, opts ...gen.DOOption) bank {
 	_bank.bankDo.IWithDO = gen.WithDOFunc[IBankDo](_bank.bankDo.withDO)
 
 	_bank.bankDo.UseDB(db, opts...)
-	_bank.bankDo.UseModel(&model.Bank{})
+	gen.UseModel(&_bank.bankDo.DO, &model.Bank{})
 
 	tableName := _bank.bankDo.TableName()
 	_bank.ALL = field.NewAsterisk(tableName)
