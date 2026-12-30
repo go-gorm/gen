@@ -221,25 +221,41 @@ func (d *DO) Or(conds ...Condition) Dao {
 	return d.getInstance(d.db.Clauses(clause.Where{Exprs: []clause.Expression{clause.Or(clause.And(exprs...))}}))
 }
 
-// Select ...
+// Select chooses the columns to return.
 func (d *DO) Select(columns ...field.Expr) Dao {
-	if len(columns) == 0 {
-		return d.getInstance(d.db.Clauses(clause.Select{}))
-	}
-	query, args := buildExpr4Select(d.db.Statement, columns...)
-	return d.getInstance(d.db.Select(query, args...))
+	return d.getInstance(d.selectDB(columns))
 }
 
-// Where ...
-func (d *DO) Where(conds ...Condition) Dao {
-	exprs, err := condToExpression(conds)
-	if err != nil {
-		return d.withError(err)
+// Keep the outer chain methods small so a generated wrapper can inline
+// them and copy the DO directly into its own result.
+func (d *DO) selectDB(columns []field.Expr) *gorm.DB {
+	if len(columns) == 0 {
+		return d.db.Clauses(clause.Select{})
 	}
-	if len(exprs) == 0 {
+	query, args := buildExpr4Select(d.db.Statement, columns...)
+	return d.db.Select(query, args...)
+}
+
+// Where adds filters to the query.
+func (d *DO) Where(conds ...Condition) Dao {
+	next, changed := d.filtered(conds)
+	if !changed {
 		return d
 	}
-	return d.getInstance(d.db.Clauses(clause.Where{Exprs: exprs}))
+	return &next
+}
+
+func (d *DO) filtered(conds []Condition) (DO, bool) {
+	exprs, err := condToExpression(conds)
+	if err != nil {
+		return *d.withError(err), true
+	}
+	if len(exprs) == 0 {
+		return DO{}, false
+	}
+	next := *d
+	next.db = d.db.Clauses(clause.Where{Exprs: exprs})
+	return next, true
 }
 
 // Order ...
@@ -257,7 +273,11 @@ func (d *DO) Order(columns ...field.Expr) Dao {
 	if len(columns) == 0 {
 		return d
 	}
-	return d.getInstance(d.db.Order(d.toOrderValue(columns...)))
+	return d.getInstance(d.orderDB(columns))
+}
+
+func (d *DO) orderDB(columns []field.Expr) *gorm.DB {
+	return d.db.Order(d.toOrderValue(columns...))
 }
 
 func (d *DO) toOrderValue(columns ...field.Expr) string {
