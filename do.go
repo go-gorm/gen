@@ -226,6 +226,9 @@ func (d *DO) Select(columns ...field.Expr) Dao {
 	if len(columns) == 0 {
 		return d.getInstance(d.db.Clauses(clause.Select{}))
 	}
+	if names, ok := field.SelectColumns(d.db.Statement, columns); ok {
+		return d.getInstance(d.db.Select(names))
+	}
 	query, args := buildExpr4Select(d.db.Statement, columns...)
 	return d.getInstance(d.db.Select(query, args...))
 }

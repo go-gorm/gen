@@ -104,7 +104,7 @@ const (
 
 func (e expr) BuildColumn(stmt *gorm.Statement, opts ...BuildOpt) sql {
 	col := clause.Column{Name: e.col.Name}
-	for _, opt := range append(e.buildOpts, opts...) {
+	apply := func(opt BuildOpt) {
 		switch opt {
 		case WithTable:
 			col.Table = e.col.Table
@@ -114,6 +114,12 @@ func (e expr) BuildColumn(stmt *gorm.Statement, opts ...BuildOpt) sql {
 		case WithoutQuote:
 			col.Raw = true
 		}
+	}
+	for _, opt := range e.buildOpts {
+		apply(opt)
+	}
+	for _, opt := range opts {
+		apply(opt)
 	}
 	if col.Name == "*" {
 		if col.Table != "" {
